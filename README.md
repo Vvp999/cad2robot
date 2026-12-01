@@ -1,6 +1,6 @@
 # CAD-to-Robot: from a CAD file to a detected real part, without manual labelling
 
-**Status: work in progress.** A part designed in code was 3D-printed, and a detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos, with **zero false detections**. Next: robot pick with a Franka arm in simulation.
+**Status: work in progress.** A part designed in code was 3D-printed. A detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos with **zero false detections**, and a simulated Franka arm picks the CAD part in **100 of 100** trials. Next: connect the two (the detector tells the robot where to pick).
 
 <p align="center">
   <img src="docs/synth_v5_sample.png" width="32%" alt="Synthetic training image (v5): the CAD V-block in a randomised scene">
@@ -42,6 +42,25 @@ Real test: a USB webcam fixed about 45 cm above a table, looking steeply down, l
 - **Lessons from the cube experiments below:** textures everywhere so "detailed" is not a shortcut, mostly plain part colours, random stable poses (upright, upside down, on its side, on its end), box clutter, and dark scenes.
 
 **Limits (honest):** 19 unique photos on one white table is a small test set; more photos with dim light and other backgrounds are planned. 2D boxes alone are not enough to grasp: the robot step needs position and orientation.
+
+## Robot pick in simulation: 100 / 100
+
+<p align="center"><img src="docs/sim_pick.gif" width="70%" alt="Franka arm picking the CAD V-block in Isaac Sim"></p>
+
+A Franka arm in Isaac Sim picks the same V-block (loaded from the CAD file) and places it at a target, 100 times in a row. Before each trial the part gets a random position in a 20 x 30 cm area, a random rotation and a random stable pose (upright, upside down, on its side, on its end). The robot gets the part's true position from the simulator for now; the detector replaces that in the next step.
+
+Robot control builds on NVIDIA's pick-and-place example (cuMotion RMPflow motion planner, pick/place state machine); `scripts/10_sim_pick.py` adds the CAD part, randomised trials, judging (lifted > 5 cm, placed within 5 cm) and a CSV log.
+
+| Step | Result | What I learned |
+| --- | --- | --- |
+| First trials | 2 / 5 | The hand stopped 2 cm above the 25 mm tall part: the planner keeps the fingers away from the ground |
+| Planner ignores the ground plane | 19 / 20 | Turning the gripper to the part's rotation mattered less than I expected (both sides fit the gripper) |
+| 100 trials | 85 / 100 | One planner error left the arm twisted, and every later trial failed: a chain failure |
+| Home reset after a failure | 92 / 100 | All 8 failures were in the approach move; **every grasp that was attempted held (92 / 92)** |
+| Pick zone moved away from the place spot | 93 / 100 | Hypothesis tested and **rejected**: distance to the place spot was not the cause |
+| Failures clustered at the far edge of the work area (15 / 15) -> each cycle starts from the home pose | **100 / 100** | The reactive planner struggled with the long move from the place pose to far parts |
+
+**Honest limits:** the home move is an instant reset in simulation (a real robot needs about a second for it); the robot knows the true part position; physics and planner are NVIDIA's defaults. Per-trial results: `runs/sim_pick/`.
 
 ## How we got here: four cube versions
 
@@ -101,6 +120,9 @@ scripts/03_check_labels.py       Draws the saved boxes onto images to verify lab
 scripts/04_to_yolo.py            Converts Isaac Sim output to a YOLO dataset (90/10 split)
 scripts/05_eval_real.py          Tests a model on real photos; counts near-duplicates once
 scripts/06_move_duplicates.py    Moves near-duplicate photos out of a test folder
+scripts/07_sim_pick_vblock.py    One simulated pick of the CAD V-block (first test)
+scripts/08-10_sim_pick*.py       Repeated sim pick trials; 10 is the final version
+runs/sim_pick/                   Per-trial CSV logs of the sim pick runs
 runs/v1/ ... runs/v5/            Training results and trained models (best.pt)
 docs/                            Images used in this README
 ```
@@ -126,6 +148,9 @@ python scripts\03_check_labels.py
 python scripts\04_to_yolo.py
 yolo detect train data=data\yolo_v5\data.yaml model=yolo11n.pt epochs=80 imgsz=640 batch=16 workers=2 project=runs name=v5
 python scripts\05_eval_real.py runs\v5\weights\best.pt data\real_test_vblock
+
+:: Robot pick in simulation (100 trials)
+C:\isaacsim\python.bat scripts\10_sim_pick.py --trials 100 --rotate --home-each
 ```
 
 ## What went wrong and how I fixed it
@@ -136,12 +161,15 @@ python scripts\05_eval_real.py runs\v5\weights\best.pt data\real_test_vblock
 - **A better model that was worse:** v3 improved the real hit rate but lost a quarter of plain cubes. Found by testing on old data.
 - **CAD import 100x too small and on its side:** the Isaac Sim importer assumed centimetres and Y-up and added its own scale and rotation. The data script now reads the OBJ itself.
 - **Tiny part in the images:** the first v5 camera was too far away (11-40 px boxes). Fix: a fixed cell camera.
+- **Robot hand stopped 2 cm above the part:** NVIDIA's controller accepts 1.5 cm position error, and the planner kept the fingers clear of the ground. Found by reading the controller source. Fix: the ground plane is ignored by the planner.
+- **One failure ruined all later trials:** the arm was left in a twisted pose. Fix: reset to the home pose.
 - **Inflated test sets, twice:** duplicate photos (copies, double clicks). Fix: an automatic near-duplicate check before every evaluation.
 
 ## Next steps
 
 - [ ] More real test photos: dim light, other table surfaces
-- [ ] Robot pick in simulation: Franka grasps the V-block, first with its true position, then with the detector (100 trials, success rate)
+- [x] Robot pick in simulation with the true part position: 100 / 100
+- [ ] Robot pick in simulation with the detector: a camera in the scene, v5 finds the part, the robot picks there
 - [ ] Camera mode "wrist" (camera on the robot hand) next to "cell"
 - [ ] Time the full "new part to detector" run with the bushing as the new part
 - [ ] Real robot arm, if available
