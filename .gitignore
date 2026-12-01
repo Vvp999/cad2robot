@@ -6,6 +6,7 @@ runs/*
 !runs/v3/
 !runs/v4/
 !runs/v5/
+!runs/sim_pick/
 runs/v1/weights/last.pt
 runs/v2/weights/last.pt
 runs/v3/weights/last.pt
@@ -16,3 +17,5 @@ __pycache__/
 yolo11n.pt
 textures/
 scripts/05_make_textures.py
+*_source.txt
+pick_place_controller.txt
