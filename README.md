@@ -1,6 +1,6 @@
 # CAD-to-Robot: from a CAD file to a detected real part, without manual labelling
 
-**Status: work in progress.** A part designed in code was 3D-printed. A detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos with **zero false detections**, and in simulation the full chain works: **camera -> detector -> Franka pick, 95 of 100**, with a camera position error of **1.0 mm**. Next: a live loop (ROS 2) and a real arm.
+**Status: work in progress.** A part designed in code was 3D-printed. A detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos with **zero false detections**, and in a simulated live cell, where parts arrive one by one, **camera -> detector -> Franka pick succeeds for 96 of 100 parts**, with a camera position error of **1.0 mm** and **24 ms** per detection. Next: a physics conveyor, ROS 2 and a real arm.
 
 <p align="center">
   <img src="docs/synth_v5_sample.png" width="32%" alt="Synthetic training image (v5): the CAD V-block in a randomised scene">
@@ -79,6 +79,28 @@ The robot no longer gets the part's position from the simulator. A fixed cell ca
 
 **Limits (version 1 of the chain):** x/y come from the camera; the grasp height and gripper rotation still come from the simulator. Pictures are captured first and detected in one batch (the detector runs in a separate Python environment); each part is put back into the identical pose before its pick, so the robot sees exactly the scene that was detected. A live, picture-by-picture loop is the next step.
 
+## Live cell: parts arrive one by one, 96 / 100
+
+In a real cell, parts arrive one at a time, and each one is seen, detected and picked before the next arrives. The batch run above was rebuilt into exactly that loop:
+
+```
+new part arrives -> camera takes ONE picture -> detector finds it -> robot picks -> next part
+```
+
+The detector runs as a small **server** (`scripts/13_detector_server.py`) that loads the model once and answers each picture over a local network port. Starting Python for every picture took about 5 s; the server answers in milliseconds. `scripts/14_sim_pick_live.py` runs the cell and measures every cycle.
+
+| Measure | Result (100 parts) |
+| --- | --- |
+| Detected | 96 / 100 |
+| Detection time per picture | **23.5 ms** (GPU shared with the running simulation) |
+| Camera position error | 1.0 mm mean, 2.2 mm max |
+| Cycle time per part | 10.4 s (almost all robot motion; detection is under 1 % of the cycle) |
+| Successful picks | **96 / 100**, i.e. **96 / 96** of the detected parts |
+
+The 4 misses are the same poses as in the batch run, so the live loop changes nothing about accuracy; it makes the system work the way a production cell does.
+
+**Conveyor (in progress):** a first version with a belt (`scripts/15_sim_pick_conveyor.py`) brings each part from outside the camera view into the cell and stops it in the camera area; 5 / 5 parts were detected (28.7 ms, 1.2 mm error) and picked, although the detector never saw a belt in training. In that version the part is moved along the belt by the script. The next version uses NVIDIA's physics conveyor, where the belt carries the part by friction (`scripts/16-17_*`, not working yet: the belt does not move the part).
+
 ## How we got here: four cube versions
 
 Before the CAD part, a 5-6 cm patterned puzzle cube was used to develop the method (29 unique real photos, 10 of them very dark). Each version removed one shortcut the model had learned:
@@ -140,6 +162,10 @@ scripts/06_move_duplicates.py    Moves near-duplicate photos out of a test folde
 scripts/07_sim_pick_vblock.py    One simulated pick of the CAD V-block (first test)
 scripts/08-10_sim_pick*.py       Repeated sim pick trials; 10 is the final version
 scripts/11-12_sim_pick_vision.py Full chain: camera -> v5 detector -> pick; 12 is the robust version
+scripts/13_detector_server.py    Keeps the detector loaded; answers one picture at a time (local port)
+scripts/14_sim_pick_live.py      Live cell: parts arrive one by one, measures detection and cycle time
+scripts/15_sim_pick_conveyor.py  Live cell with a belt (part moved by the script)
+scripts/16-17_*conveyor_physics  Physics conveyor (work in progress)
 runs/sim_pick/                   Per-trial CSV logs of the sim pick runs
 runs/v1/ ... runs/v5/            Training results and trained models (best.pt)
 docs/                            Images used in this README
@@ -170,6 +196,9 @@ python scripts\05_eval_real.py runs\v5\weights\best.pt data\real_test_vblock
 :: Robot pick in simulation (100 trials), then the full chain with the camera and detector
 C:\isaacsim\python.bat scripts\10_sim_pick.py --trials 100 --rotate --home-each
 C:\isaacsim\python.bat scripts\12_sim_pick_vision.py --trials 100
+
+:: Live cell (starts the detector server by itself)
+C:\isaacsim\python.bat scripts\14_sim_pick_live.py --parts 100
 ```
 
 ## What went wrong and how I fixed it
@@ -191,7 +220,9 @@ C:\isaacsim\python.bat scripts\12_sim_pick_vision.py --trials 100
 - [x] Robot pick in simulation with the true part position: 100 / 100
 - [x] Robot pick in simulation with the detector: 95 / 100, camera error 1.0 mm
 - [ ] Rotation and height from the image too (not from the simulator)
-- [ ] Live loop: detector as a ROS 2 node instead of a batch
+- [x] Live loop: parts one by one, detector as a persistent server: 96 / 100, 23.5 ms per picture
+- [ ] Physics conveyor (belt carries the part by friction)
+- [ ] Detector as a ROS 2 node
 - [ ] Camera mode "wrist" (camera on the robot hand) next to "cell"
 - [ ] Time the full "new part to detector" run with the bushing as the new part
 - [ ] Real robot arm, if available

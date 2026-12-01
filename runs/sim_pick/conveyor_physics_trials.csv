@@ -1,0 +1,6 @@
+part,pose,yaw_deg,confidence,detect_ms,camera_error_mm,lift_cm,place_error_cm,num_boxes,cycle_s,result,reason
+1,upright,54,,,,,,,13.8,FAIL,conveyor jam (did not arrive)
+2,upright,183,,,,,,,13.8,FAIL,conveyor jam (did not arrive)
+3,upright,298,,,,,,,13.7,FAIL,conveyor jam (did not arrive)
+4,upside_down,143,,,,,,,13.8,FAIL,conveyor jam (did not arrive)
+5,upright,42,,,,,,,13.7,FAIL,conveyor jam (did not arrive)

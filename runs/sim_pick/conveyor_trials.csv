@@ -1,0 +1,6 @@
+part,pose,yaw_deg,confidence,detect_ms,camera_error_mm,lift_cm,place_error_cm,num_boxes,cycle_s,result,reason
+1,upright,54,0.94,31.2,1.6,29.6,0.8,1,16.2,SUCCESS,
+2,upright,183,0.94,21.6,1.1,29.7,0.5,1,15.9,SUCCESS,
+3,upright,298,0.93,31.1,0.4,29.6,0.3,1,16.5,SUCCESS,
+4,upside_down,143,0.94,28.9,1.7,29.6,0.5,1,16.2,SUCCESS,
+5,upright,42,0.93,30.8,1.2,29.8,0.1,1,16.4,SUCCESS,
