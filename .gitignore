@@ -7,6 +7,7 @@ runs/*
 !runs/v4/
 !runs/v5/
 !runs/sim_pick/
+runs/sim_pick/vision_images/
 runs/v1/weights/last.pt
 runs/v2/weights/last.pt
 runs/v3/weights/last.pt
@@ -19,3 +20,4 @@ textures/
 scripts/05_make_textures.py
 *_source.txt
 pick_place_controller.txt
+vision_log*.txt
