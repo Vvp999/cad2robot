@@ -1,6 +1,6 @@
 # CAD-to-Robot: from a CAD file to a detected real part, without manual labelling
 
-**Status: work in progress.** A part designed in code was 3D-printed. A detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos with **zero false detections**, and a simulated Franka arm picks the CAD part in **100 of 100** trials. Next: connect the two (the detector tells the robot where to pick).
+**Status: work in progress.** A part designed in code was 3D-printed. A detector trained **only on synthetic images rendered from its CAD file** finds the real part in **19 of 19** test photos with **zero false detections**, and in simulation the full chain works: **camera -> detector -> Franka pick, 95 of 100**, with a camera position error of **1.0 mm**. Next: a live loop (ROS 2) and a real arm.
 
 <p align="center">
   <img src="docs/synth_v5_sample.png" width="32%" alt="Synthetic training image (v5): the CAD V-block in a randomised scene">
@@ -62,6 +62,23 @@ Robot control builds on NVIDIA's pick-and-place example (cuMotion RMPflow motion
 
 **Honest limits:** the home move is an instant reset in simulation (a real robot needs about a second for it); the robot knows the true part position; physics and planner are NVIDIA's defaults. Per-trial results: `runs/sim_pick/`.
 
+## Full chain in simulation: camera -> detector -> robot, 95 / 100
+
+<p align="center"><img src="docs/sim_camera_view.png" width="40%" alt="What the simulated cell camera sees: the V-block on the table, seen from 45 cm above"></p>
+
+The robot no longer gets the part's position from the simulator. A fixed cell camera (45 cm above the table, 75 deg tilt, the same setup as the v5 training data and the real webcam test) takes a picture, the v5 detector finds the V-block, and the box centre is turned into a table position by intersecting the camera ray with the table plane (pinhole camera model). The Franka picks there (`scripts/12_sim_pick_vision.py`).
+
+| Measure | Result (100 random poses) |
+| --- | --- |
+| Part detected | 95 / 100 |
+| Camera position error (detected vs. true centre) | **1.0 mm mean, 2.3 mm max** |
+| Successful picks | **95 / 100** |
+| Picks of detected parts | **95 / 95** (even a 0.37 confidence detection was enough) |
+
+**The 5 misses:** two are poses where the V-block, seen from above, is just a plain yellow rectangle (upside down, on its side). That is exactly what the box-shaped distractors in training looked like, and the model had learned that such boxes are *not* the part. Two misses lie on a white grid-line crossing; one is a plain miss. Next fixes to try: a lower camera tilt so the V-profile is visible, and distractors that do not share the V-block's proportions.
+
+**Limits (version 1 of the chain):** x/y come from the camera; the grasp height and gripper rotation still come from the simulator. Pictures are captured first and detected in one batch (the detector runs in a separate Python environment); each part is put back into the identical pose before its pick, so the robot sees exactly the scene that was detected. A live, picture-by-picture loop is the next step.
+
 ## How we got here: four cube versions
 
 Before the CAD part, a 5-6 cm patterned puzzle cube was used to develop the method (29 unique real photos, 10 of them very dark). Each version removed one shortcut the model had learned:
@@ -122,6 +139,7 @@ scripts/05_eval_real.py          Tests a model on real photos; counts near-dupli
 scripts/06_move_duplicates.py    Moves near-duplicate photos out of a test folder
 scripts/07_sim_pick_vblock.py    One simulated pick of the CAD V-block (first test)
 scripts/08-10_sim_pick*.py       Repeated sim pick trials; 10 is the final version
+scripts/11-12_sim_pick_vision.py Full chain: camera -> v5 detector -> pick; 12 is the robust version
 runs/sim_pick/                   Per-trial CSV logs of the sim pick runs
 runs/v1/ ... runs/v5/            Training results and trained models (best.pt)
 docs/                            Images used in this README
@@ -149,8 +167,9 @@ python scripts\04_to_yolo.py
 yolo detect train data=data\yolo_v5\data.yaml model=yolo11n.pt epochs=80 imgsz=640 batch=16 workers=2 project=runs name=v5
 python scripts\05_eval_real.py runs\v5\weights\best.pt data\real_test_vblock
 
-:: Robot pick in simulation (100 trials)
+:: Robot pick in simulation (100 trials), then the full chain with the camera and detector
 C:\isaacsim\python.bat scripts\10_sim_pick.py --trials 100 --rotate --home-each
+C:\isaacsim\python.bat scripts\12_sim_pick_vision.py --trials 100
 ```
 
 ## What went wrong and how I fixed it
@@ -163,13 +182,16 @@ C:\isaacsim\python.bat scripts\10_sim_pick.py --trials 100 --rotate --home-each
 - **Tiny part in the images:** the first v5 camera was too far away (11-40 px boxes). Fix: a fixed cell camera.
 - **Robot hand stopped 2 cm above the part:** NVIDIA's controller accepts 1.5 cm position error, and the planner kept the fingers clear of the ground. Found by reading the controller source. Fix: the ground plane is ignored by the planner.
 - **One failure ruined all later trials:** the arm was left in a twisted pose. Fix: reset to the home pose.
+- **A 100-trial run that hung for an hour:** the simulation stopped playing during the long detector pause, and the script waited forever (its log stayed empty because Python buffers output written to a file). Fix: restart the simulation automatically, a step limit per trial, and unbuffered progress output.
 - **Inflated test sets, twice:** duplicate photos (copies, double clicks). Fix: an automatic near-duplicate check before every evaluation.
 
 ## Next steps
 
 - [ ] More real test photos: dim light, other table surfaces
 - [x] Robot pick in simulation with the true part position: 100 / 100
-- [ ] Robot pick in simulation with the detector: a camera in the scene, v5 finds the part, the robot picks there
+- [x] Robot pick in simulation with the detector: 95 / 100, camera error 1.0 mm
+- [ ] Rotation and height from the image too (not from the simulator)
+- [ ] Live loop: detector as a ROS 2 node instead of a batch
 - [ ] Camera mode "wrist" (camera on the robot hand) next to "cell"
 - [ ] Time the full "new part to detector" run with the bushing as the new part
 - [ ] Real robot arm, if available
