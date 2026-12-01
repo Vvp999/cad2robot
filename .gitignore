@@ -5,10 +5,12 @@ runs/*
 !runs/v2/
 !runs/v3/
 !runs/v4/
+!runs/v5/
 runs/v1/weights/last.pt
 runs/v2/weights/last.pt
 runs/v3/weights/last.pt
 runs/v4/weights/last.pt
+runs/v5/weights/last.pt
 __pycache__/
 *.npy
 yolo11n.pt
